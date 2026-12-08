@@ -3,6 +3,775 @@
 Each qeLib release, newest first. While the major version is 0, a minor
 release may change interfaces; a patch release only fixes.
 
+## 0.5.0 - 2026-12-07
+
+### Summary
+
+- **Breaking changes.** `Data.InterestRateLegsInstrument` takes its legs
+  first, then `creditAccrual` and `holidays`. Results are made only by the
+  functions that return them, and calibrated models only by their
+  calibrations. `Bonds.governmentBondYield` and `governmentBondCleanPrice`
+  are now `governmentBondPrice2Yield` and `governmentBondYield2Price`.
+  Government bond and bill z-spreads are compounded at the coupon
+  frequency, and the bills' take a market. `CreditCorrelation.indexCdoHedges`
+  takes quoted notionals. Interface changes, below, says what to change.
+- **Corporate bonds.** Fourteen bond types, one for each kind of coupon,
+  each with a callable twin: their schedules, trades, yields, spreads,
+  make-whole prices, discount margins and z-spreads, priced on curves, and
+  the callable and puttable ones on rates and credit.
+- **Rates.** The Cheyette model, and the LGM and Cheyette models
+  calibrated to caps. CMS in the LGM model. Overnight compounded and
+  overnight averaging legs in interest rate legs, callable or not. A swap
+  rate's distribution and an index rate's fan chart. Monotone convex
+  discount curves.
+- **Credit.** A Gaussian model of an issuer's hazard rate, from index
+  option prices. Clean par spreads and risky annuities, tranche and
+  nth-to-default breakevens, and bespoke tranches leg by leg. The accrual
+  rebate at a credit event, and a backstop that moves with the event.
+- **Speed.** The Cheyette model's pricing and calibration three to ten
+  times faster.
+
+### Interface changes
+
+These may need changes to workbooks and scripts written for 0.4.0.
+
+- **`Data.InterestRateLegsInstrument` takes its legs first, then
+  `creditAccrual` and `holidays` last.** Its arguments are now `currency`,
+  `fixedCouponLegs`, `termRateLegs`, `notionalPaymentLegs`, `cmsLegs`,
+  `rangeAccrualLegs`, `overnightCompoundedLegs`, `overnightAveragingLegs`,
+  `creditAccrual` and `holidays`. Before, `creditAccrual` and `holidays`
+  came after `cmsLegs`, ahead of `rangeAccrualLegs`. Calls naming their
+  arguments, as Python's usually do, are unchanged; an Excel call, or one
+  passing `rangeAccrualLegs`, `creditAccrual` or `holidays` by position,
+  must move them. Instruments saved as text are read by name and are
+  unaffected.
+
+- **Results can no longer be made directly; only the functions that
+  return them make them.** This applies to the PV, analytics, strip, fit,
+  expiry, credit event and risk results, the SRT results, the premium
+  conversions and rate distributions. Examples are
+  `RatesOption.SwaptionPvResult`, `Curves.OisStripResult`,
+  `Bonds.GovernmentBondYieldRisk`, `Data.CdsCreditEventResult` and
+  `SRT.PoolSelection`. Calling such a type's constructor, in Python or as an
+  Excel function, now fails with "Cannot construct class of type". Results
+  saved as text or pickled still read back unchanged. Types that callers
+  legitimately assemble themselves stay constructible: `Data.Greeks`,
+  `Data.Jacobian`, `Data.CashflowListReported`,
+  `Data.GovernmentBondTradeResult`, `Data.GovernmentBillTradeResult` and
+  `Curves.IndexCdsStripResult`.
+
+- **`Bonds.governmentBondYield` is now `Bonds.governmentBondPrice2Yield`,
+  and `Bonds.governmentBondCleanPrice` is now
+  `Bonds.governmentBondYield2Price`.** The arguments and results are
+  unchanged; only the names are new, to match the corporate bonds'
+  quoters. Workbooks and scripts calling the old names must be changed.
+
+- **Government bond and bill z-spreads are compounded at the coupon
+  frequency, as corporate bonds' are.** Before, a z-spread was
+  continuously compounded on Act/365 from the curve's base date. Now it is
+  added to the curve's zero rate to each cashflow, compounded at the bond's
+  coupon frequency over the coupon periods from the curve's base date, on
+  the bond's day count: a cashflow is discounted by
+  (D^(-1/n) + z/f)^(-n). `Bonds.pvGovernmentBondZSpread`,
+  `greeksGovernmentBondsZSpread`, `governmentBondZSpreadPrice` and
+  `governmentBondZSpread` keep their arguments, but give other numbers at
+  a z-spread other than zero; with none, nothing changes, so the curve fits
+  are unaffected. A bill's z-spread is compounded as often as its market's
+  bonds pay coupons, so `Bonds.pvGovernmentBillZSpread`,
+  `greeksGovernmentBillsZSpread`, `governmentBillZSpreadPrice` and
+  `governmentBillZSpread` take a `market`, a `Data.GovernmentBondMarket`,
+  right after the discount curve. Calls passing later arguments by
+  position must move them.
+
+### Added
+
+- **Corporate bonds, described by their data.** There are fourteen bond
+  types, one for each kind of coupon: `Data.CorporateBondFixed`, `...Zero`,
+  `...FloatingOvernight`, `...FloatingTermRate`, `...FloatingSwapRate`,
+  `...FloatingGovernmentYield`, `...FixedToFloatingOvernight`,
+  `...FixedToFloatingTermRate`, `...FixedToFloatingSwapRate`,
+  `...FixedToFloatingGovernmentYield`, `...FixedResetGovernment`,
+  `...FixedResetSwap`, `...RangeAccrual` and `...FixedToRangeAccrual`. Each
+  has a callable twin, such as
+  `Data.CorporateBondFixedCallable`, which adds the calls and puts. The
+  types are put together from parts they share. `Data.CorporateBondTerms`
+  holds the FIGI, the currency, the dates, the settlement and ex-coupon
+  days, the record dates, the credit (issuer, seniority, guarantees and
+  bail-in), a make-whole call, amortisation, deferral of interest, coupon
+  steps on ratings, calls on events, a change-of-control put, redemptions
+  on events, and the price the bond is redeemed at, 100 unless it is
+  redeemed at a premium. The coupon parts hold the fixed rates and their
+  steps, or the index, spread, floors and caps of an overnight, term rate,
+  swap rate, government bond yield or reset coupon. The floating coupons
+  have a gearing, the multiple of the index rate they pay, so a leveraged
+  or inverse floater, such as 1.5 x (7.5% - SOFR), is a floating bond with
+  a gearing of -1.5. A range accrual coupon pays a rate for the share of
+  days a government bond yield, such as the 10-year constant maturity
+  Treasury yield, is within barriers, with steps in the rate and the
+  barriers and a rate for the days out of range.
+- **Corporate bond coupon schedules.** `Data.corporateBondFixedSchedule`
+  and the thirteen others give a bond's coupon periods as a
+  `Data.CorporateBondSchedule`. Each period has its kind of coupon, its
+  accrual, coupon and payment dates, its year fraction, its fixed rate or
+  spread, its fixing date and the face outstanding over it. The schedule
+  covers long and short first coupons, a short last coupon, step-ups, the
+  switch from fixed to floating or to range accrual, resets and
+  amortisation. A range accrual period's fixing date is its interest
+  determination date. A callable bond
+  uses the schedule of the bond it holds.
+- **Corporate bond trades.** `Data.makeCorporateBondFixedTrade` and the
+  twenty-seven others make a trade at a clean price, such as a
+  `Data.CorporateBondFixedTrade`. The trade settles the bond's settlement
+  days after the trade date, unless a settlement date is given. It holds
+  the accrued interest per 100 of face, which is negative if the trade
+  settles inside an ex-coupon period. It also holds the coupon periods
+  the trade receives, and `couponClaimed`, which is true if the trade
+  settles after the first coupon's record date, so the buyer claims that
+  coupon from the seller. A floating rate bond takes its accrued interest
+  from the past fixings of its index. A term rate, swap rate or government
+  bond yield is the fixing on the fixing date. A range accrual counts the
+  days in range observed so far. A reset rate is the average of the
+  fixings over the averaging days. An overnight rate compounds or averages each day's
+  fixing, with the lookback, observation shift and lockout picking the
+  rates as they do for `Data.OvernightCompoundedLeg`. Daily, index and
+  coupon floors and caps apply.
+- **Corporate bond yields, and quoters for speed.** In the Bonds service,
+  `Bonds.corporateBondFixedYieldAnalytics` gives a fixed-rate trade's
+  yield to maturity at its clean price, in the bond's yield convention,
+  with the prices, durations, convexity, DV01 and average life that go
+  with it, a `Data.CorporateBondYield`; `Bonds.corporateBondFixedPriceAnalytics`
+  gives the same at a yield. Zero-coupon bonds have their twins, and
+  callable bonds the yield to worst, the yields to maturity, to each call
+  and to each put, and the price to worst. A bond is redeemed at maturity
+  at the price its terms give, such as 113.05 for a zero issued at 100. To quote a bond again and again,
+  such as a market maker's prices through the day, a quoter such as
+  `Bonds.CorporateBondFixedYieldQuoter` is made once from the trade. Its
+  `price2Yield` and `yield2Price` give the yield or the clean price alone,
+  as plain numbers, from cashflows worked out when it was made.
+- **Corporate bond spreads and make-whole prices.**
+  `Bonds.corporateBondGSpread` and `Bonds.corporateBondISpread` take a
+  bond's yield, a `Data.CorporateBondYield`, and subtract the government
+  yield or the swap rate at its workout date, interpolated linearly; with a
+  single government yield, the benchmark's, the G-spread is the spread to
+  the benchmark. In the Bonds service, `Bonds.corporateBondFixedZSpread`
+  gives the z-spread over a discount curve, added to its zero rates
+  compounded at the coupon frequency as Bloomberg's YAS quotes it, and
+  `Bonds.corporateBondFixedAssetSwapSpread` the par-par asset swap spread,
+  its floating leg a term rate leg on the index's projection curve or an
+  overnight compounded leg on its overnight projection curve, projected as
+  the swap pricers project them, and discounted on a discount curve. Each
+  has a price function, its inverse, and a callable version, whose spread
+  is to worst; the z-spread has zero-coupon versions too.
+  `Bonds.corporateBondFixedMakeWholePrice` and its callable twin give the
+  price a make-whole call redeems a bond at, from the H.15 constant
+  maturity Treasury yields as US prospectuses define it, the payments
+  running to the par call date.
+- **Corporate bonds priced on curves.** In the Bonds service,
+  `Bonds.pvCorporateBondFixed` and its twins, one for each of the fourteen
+  bond types without calls or puts, value a trade on a discount curve, the
+  issuer's survival curve and a recovery rate, as a derivative is valued.
+  Each payment is discounted and weighted by the issuer's survival to it.
+  On a default the holder recovers the recovery rate times the bond's
+  claim: the face outstanding, accreted from the issue price for a bond
+  issued below par or a zero. Floating coupons are projected on the index's
+  projection curve. Swap rate coupons are convexity adjusted by the index's
+  CMS model. Government bond yield coupons, such as the 10-year CMT, are
+  the par yield on a government curve, adjusted by a CMS model. Range
+  accruals count each day's chance of being in range. Floors and caps are
+  priced on a caplet or CMS model. A daily floor on an overnight rate
+  floors each day's rate before it is compounded: fixed days at their
+  fixings floored, days to come with a floorlet on each day's rate. The
+  result, a
+  `Bonds.CorporateBondPvResult`, shows each payment's rate, discount
+  factor, survival and value, and the recovery's value.
+  `Bonds.greeksCorporateBondsFixed` and its twins give a book's greeks to
+  the curves and models.
+- **Callable and puttable corporate bonds priced on rates and credit.** In
+  the Bonds service, `Bonds.pvCorporateBondFixedCallableEuropean` and
+  `Bonds.pvCorporateBondFixedCallableBermudan`, and their twins for each of
+  the fourteen callable types, value a trade on the same curves and a
+  `Bonds.CorporateBondCallableModel`. The model holds an LGM model of
+  rates, a Gaussian model of the issuer's hazard rate, the correlation
+  between the two, and how rationally the issuer calls: a hurdle in price
+  points that calling must gain, and a width that spreads the decision
+  around it, for an issuer whose call is a funding decision. The holder
+  always puts rationally. The
+  value is the bond's were it never called or put, plus what the calls and
+  puts add. The European functions take the most expensive European of
+  each side, a yield to worst in the model. The Bermudan functions roll
+  every date back, to compare with. The bond may be redeemed on the
+  workout dates the yield calculator takes. Each side decides on its
+  notice date, on the states of rates and of the hazard rate, and where
+  both decide on one date the call prevails. A redemption pays its price
+  and the accrued interest, and stops the payments and the recovery after
+  it. Each payment is weighted by the issuer's survival in the model's
+  states. What a redemption stops is valued in the model's states,
+  floating, swap rate, government yield and range accrual coupons
+  included. The result, a `Bonds.CorporateBondCallablePvResult`, gives the
+  value without the calls and puts, what they add, and each redemption
+  date with its notice date, price, side and chance of being used.
+  `Bonds.greeksCorporateBondsFixedCallableEuropean` and its twins give a
+  book's greeks, each trade on its own model, the model's a row for each
+  trade: the rate model's parameters, the hazard model's and the
+  correlation.
+- **Corporate bond z-spreads over their models.** Every corporate bond
+  pricer and its greeks, with calls and puts or without, take a `zSpread`:
+  added to the discount curve's zero rates, continuously compounded, it
+  discounts the bond's own payments and its recovery, while the coupons
+  are still projected on the curves as given. `Bonds.zSpreadCorporateBondFixed`
+  and its 41 twins, one for each pricer, find the spread at which the
+  trade's value today is the value today of its settlement amount: the
+  clean price plus the accrued interest, paid on the settlement date and
+  discounted on an optional settlement curve such as OIS, or else on the
+  discount curve. A trade settling ex-coupon leaves out the coupon the
+  seller keeps. For a callable or puttable bond, the spread is the
+  option-adjusted spread of the model.
+- **A floater's stub at an initial rate.** `Data.CorporateBondTermRateCoupons`
+  takes an optional `initialRate`: the coupon rate of the first period as
+  the terms state it, for a stub shorter or longer than the index tenor
+  whose rate was set at issue in place of the index's own fixing. The
+  period pays that rate whole, with no gearing, spread, floor or cap, and
+  needs no fixing, in the trade's accrued interest and in the pricers on
+  curves and on rates and credit.
+- **Floaters' discount margins.** `Bonds.corporateBondFloatingOvernightDiscountMargin`
+  and its seven twins, for floaters and fixed-to-floating bonds on an
+  overnight or a term index, with calls or without, give the margin over
+  the index's projection curve at which the trade's coupons, discounted
+  period by period at each period's index rate plus the margin, are worth
+  its clean price and accrued interest. Each period's index rate is a
+  fixing or projected on the curve; a fixed period of a fixed-to-floating
+  bond has one too. A callable bond's margin is the lowest to maturity and
+  to its calls' workout dates. `Bonds.corporateBondFloatingOvernightPriceAtDiscountMargin`
+  and its twins give the clean price at a margin. The result is a
+  `Data.CorporateBondCurveSpread`, as for the z-spread over a curve.
+- **A Gaussian model of an issuer's hazard rate, from index option
+  volatilities.** In the CreditOption service,
+  `CreditOption.GaussianHazardModel` is the LGM model's form on a survival
+  curve: it fits today's survival curve whatever its parameters.
+  `CreditOption.gaussianHazardModelFromSpreadVolatilities` makes one whose
+  forward CDS spreads have the lognormal volatilities given.
+  `CreditOption.gaussianHazardModelFromIndexVolatilities` makes one from a
+  CDS index's option volatilities, taken to the issuer by
+  `CreditOption.singleNameSpreadVolatility`: a name moves more than an
+  index of correlated names, and its volatility in basis points goes as
+  its spread to the power of an elasticity.
+- **Overnight compounded legs in interest rate legs, callable or not.**
+  `Data.InterestRateLegsInstrument` holds `Data.OvernightCompoundedLeg`s,
+  as `overnightCompoundedLegs`, each coupon the overnight rate compounded
+  over its period plus the spread, as an OIS's floating leg pays it.
+  `RatesOption.pvInterestRateLegsInstrument` and
+  `greeksInterestRateLegsInstruments` price them on `overnightProjection`,
+  with their index's past fixings among `termFixings`, and
+  `interestRateLegsInstrumentCashflows` reports them; with `creditAccrual`
+  the final coupon accrues one day more at its compounded rate. A
+  `Data.CallableInterestRateLegs` may hold them, so a callable or
+  cancellable OIS, or a note funded at SOFR, can be priced:
+  `pvCallableInterestRateLegsFiniteDifference` and `...Quadrature` roll a
+  compounded coupon back in the call's model as a term rate coupon, moving
+  with the discount curve from its start to its payment and keeping
+  today's basis to the projection curve - exact for a plain leg paid at
+  its periods' ends on a single curve, where a call stopping it matches
+  one paying the notional back to 1e-9. `makeOnCouponDates` calls on its
+  coupons' starts, and `applyCallableInterestRateLegsCall` keeps its
+  coupons started before the call.
+- **Overnight averaging legs.** `Data.OvernightAveragingLeg` pays the
+  arithmetic average of an overnight rate over each period, each day's
+  rate weighted by its days, sum(r_i d_i) / sum(d_i), plus a spread,
+  times the period's year fraction, as the Fed Funds legs of basis swaps
+  do. Its lookback, observation shift and lockout pick the rates and
+  weights as `Data.OvernightCompoundedLeg`'s do. It is held by
+  `Data.InterestRateLegsInstrument`, whose new argument
+  `overnightAveragingLegs` lists them, and is priced by
+  `RatesOption.pvInterestRateLegsInstrument` and
+  `greeksInterestRateLegsInstruments` on `overnightProjection`, with its
+  index's past fixings among `termFixings`; its cashflows are reported by
+  `interestRateLegsInstrumentCashflows`. Each day's rate still to be fixed
+  is the projection curve's simple forward. Given a one-factor Markov
+  model, `rangeAccrualModel`, the pricer adds each coupon's convexity in
+  it: a day's rate is paid after its day, which lowers its mean by about
+  half the volatility squared times the coupon's start times its length,
+  0.1bp for a quarterly coupon a year out at 1% normal volatility but
+  1.3bp ten years out. The model gives a one-day rate's convexity on 3
+  days of each coupon, interpolated between them, with the coupon's days,
+  weekends and lookback counted exactly. That agrees with LGM's closed form summed over every
+  day to 1.3e-4 of the convexity (see the manual's appendix of
+  deviations).
+  `Data.CallableInterestRateLegs` refuses legs with an averaging leg, which
+  the call's model does not roll back.
+- **The swap rate's distribution in the LGM and Cheyette models.**
+  `RatesOption.swaptionRateDistributionLgmTermRate`,
+  `swaptionRateDistributionLgmOis`,
+  `swaptionRateDistributionCheyetteTermRate` and
+  `swaptionRateDistributionCheyetteOis` give the distribution of a
+  swaption's swap rate at its expiry, in the swap's annuity measure, as a
+  `RatesOption.RateDistributionGrid`: the model's counterpart of
+  `swaptionRateDistribution`, the market's, so that a model calibrated at
+  the money can be set beside the market's smile and density. They take
+  the swaption, the curves and the model as the model's swaption pricers
+  do, then the strikes and the step, and for Cheyette the grid's sizes.
+  The swaption's type and strike do not matter. LGM's is in closed form,
+  by Jamshidian's decomposition at the state where the rate is the
+  strike: a payer's PV is its annuity times the call value at its strike.
+  Cheyette's is the discrete distribution of the points of the finite
+  difference grid to the expiry, each with its state's mass times its
+  annuity: its call values are exact for it, the masses scaled to add up
+  to 1, and its density and cumulative probability spread each point
+  over a normal kernel as wide as the larger of the step and the points'
+  spacing in the rate. The kernel keeps the mean and adds its width
+  squared to the variance. Its call values meet
+  `pvSwaptionCheyetteTermRate`'s as the grids are refined; on the
+  default grids, a 1 year expiry's wings differ by up to a basis point
+  of normal volatility, this grid being the finer one there.
+- **A fan chart of an index's rate in the LGM and Cheyette models.**
+  `RatesOption.rateQuantilesLgmTermRate`, `rateQuantilesLgmOis`,
+  `rateQuantilesCheyetteTermRate` and `rateQuantilesCheyetteOis` give
+  the quantiles of an index's rate on each of some dates, at the
+  probabilities given, as a new `RatesOption.RateQuantiles`: the dates,
+  the probabilities, each date's forward, and the quantiles by date and
+  probability. The rate is the one the index fixes on the date: a term
+  index's over the period its conventions give the fixing, an overnight
+  index's to the next business day. Each date's rate is in its own
+  forward measure, to the end of its period, where its mean is its
+  forward on the curves and its median near it. The rate moves with the
+  discount curve, its basis to it held, as a floating coupon's does in
+  the models' swaption pricing. LGM's quantiles are in closed form, and
+  carry on after the model's last date; Cheyette's are from the masses
+  of its finite difference grid's points carried through the dates, and
+  stop at the model's last date, as its pricers do.
+- **`RatesOption.RateDistributionGrid` has the smile.** Two new fields:
+  `expiryTime`, the years over which the rate's variance accrues, and
+  `normalVolatilities`, the normal volatility that the option out of the
+  money implies at each strike, over those years: the put below the
+  forward, the call at and above it, NaN where there is none. For
+  `swaptionRateDistribution` the years run to the expiry, and for
+  `capletRateDistribution` they are the cap and floor pricer's coupon
+  variance time, so the volatilities are those the pricers report.
+  `RateDistributionGrid`'s constructor takes them after `forward` and
+  `step`, as `FxOption.FxRateDistributionGrid` has its time and
+  volatilities: a grid saved before reads back no more.
+- **A CMS model's mean reversion and replication limit have
+  sensitivities.** Two parameters more, `meanReversion` and
+  `replicationLimit`, after the swaption model's, in every greeks result
+  taking a `RatesOption.CmsModel`: in the `model` input of
+  `RatesOption.greeksCmsSwaps` and `greeksCmsCapFloors`, and in each
+  index's row of the `cmsModels` input of
+  `RatesOption.greeksInterestRateLegsInstruments` (CMS legs and range
+  accrual legs on a swap rate), `greeksCallableInterestRateLegsQuadrature`
+  and `greeksCallableInterestRateLegsFiniteDifference`, and
+  `CreditCorrelation.greeksBespokeCdos` and `greeksBespokeCdss`. They
+  are the price's derivatives with respect to the two numbers the
+  CmsModel was made with, one of each per CmsModel: the annuity mapping's
+  slope moves with the mean reversion, at 0 too, and the replication's
+  ends move with the limit. `replicationLimit` is 0
+  wherever the replication stops before the limit - under a lognormal or
+  a normal smile, and for a range accrual leg, which does not replicate.
+  A projection with the swaption calibration's Jacobian leaves the two
+  where they are, in the model's input. Prices are unchanged.
+- **Monotone convex discount curves.** `Curves.DiscountCurveInterpolation`
+  has two new values, `MonotoneConvex` and `MonotoneConvexAmeliorated`:
+  Hagan and West's forward rate, continuous, keeping each segment's
+  average forward rate, and monotone and convex where those averages are.
+  The plain one is local: a pillar moves the forward rate only on the
+  segments next to it and the next ones out. The ameliorated one is
+  smoother, with the paper's lambda of 0.2, and reaches one segment
+  further. The forward rate is not floored at zero. Every function that
+  takes an interpolation takes them, the OIS, term rate and cross
+  currency strips among them. The manual's appendix says where they
+  differ from the paper.
+- **`CreditOption.greeksIndexCdsOptions` has the ISDA curve's
+  sensitivities.** A new input, `conversionCurve`, between
+  `discountCurve` and `volatilities`, given by default as the others
+  are - so the greeks have one input more than they had: the price's derivative with respect to each log discount
+  factor of the ISDA curve the strikes are converted on. An index
+  option's price moves with that curve as much as with the valuation
+  curve, and for a payer the other way, so where the two move together
+  the sensitivity to rates is both. It covers the exercise price, the
+  strike the surface is read at, and under LognormalSpread the upfronts
+  the payoff is taken on. A lone option under LognormalSpread takes
+  about three quarters longer with it; the options of a book with the
+  same index and expiry share the work, and inputs without
+  `conversionCurve` costs what it did.
+- **`IsdaCds.isdaCdsDiscountCurveJacobian`.** How the ISDA curve's log
+  discount factors move with the deposit and swap rates it is
+  bootstrapped from, by bootstrapping again from each rate moved. With
+  `Data.Greeks.project` it takes the `conversionCurve` sensitivities on
+  to those rates, as the input `isdaQuotes`: the ISDA curve is a
+  conversion curve with quotes of its own, apart from the quotes the
+  valuation's curves are built from.
+- **The Jacobians of what is converted on the ISDA curve have its
+  sensitivities.** Five Jacobians have a new input, `conversionCurve`,
+  always there and after their others - so each has one input more than
+  it had: one row, `conversionCurve`, with the ISDA curve's log discount
+  factors as `greeksIndexCdsOptions` names them, so that greeks
+  projected through them add up to one input, which
+  `isdaCdsDiscountCurveJacobian` takes on to the ISDA curve's rates.
+  Before, risk taken back to quotes through them held the ISDA curve,
+  and disagreed with bumping its rates.
+  `IsdaCds.cdsCurveFromSpreadsJacobian`,
+  `IsdaCds.indexCdsQuotesFromSpreadsJacobian` and
+  `IsdaCds.indexCdoQuotesFromReferenceSpreadsJacobian`: the upfronts
+  move with the curve at the spreads held, so names, indices and tranche
+  references quoted in spreads now have risk to the ISDA rates.
+  `CreditOption.impliedIndexCdsVolatilitiesJacobian`: a volatility
+  implied from a quote sheet moves with the curve by minus its option's
+  own sensitivity over its vega, so an option quoted on the sheet is
+  left with no risk to the ISDA curve, as it is worth its quote.
+  `CreditOption.calibrateIndexCdsSabr`'s `curveJacobian`, and so the
+  calibration's `jacobian()`: the forwards, and the spreads of strikes
+  quoted in price, are the conversion's, and alpha, rho and nu move with
+  both. For a curve quoted in spreads the ISDA curve's part costs about
+  what the spreads' part does.
+- **`Data.FxForward.applyDelivery`.** What a physically settled FX
+  forward becomes on its delivery date: its two amounts, a
+  `CashflowList` in each currency, base first. A cash-settled forward
+  (an NDF) exchanges no currencies, so it throws: `applyFixing` gives
+  the net amount it pays.
+- **The Cheyette model.** `RatesOption.CheyetteModel` is one-factor
+  Hull-White with a volatility that moves with a swap rate, the
+  quasi-Gaussian model with the skew of Andreasen's "Turbo charging the
+  Cheyette model": between two exercise dates the volatility is the
+  period's volatility times 1 + skew (S - S0), S the rate of the swap
+  entered at the period's end. A skew of 0 is the Hull-White model, as
+  `RatesOption.LgmModel` is.
+  `RatesOption.calibrateCheyetteTermRate` and `calibrateCheyetteOis` fit
+  it to swaptions' PVs on any swaption model, a Bermudan's coterminals
+  for instance, with the mean reversion given: the volatilities to
+  swaptions, and each period's skew to skewSwaptions, the same swaptions
+  at another strike, or every period at a skew given. The result has the
+  errors and a Jacobian to the swaption model, the curves and the mean
+  reversion, as `LgmCalibration` has.
+  `pvSwaptionCheyetteTermRate`, `pvSwaptionCheyetteOis`,
+  `pvBermudanSwaptionTermRateCheyette` and `pvBermudanSwaptionOisCheyette`
+  price on a finite difference grid in the model's two states, with the
+  fully implicit scheme of Andreasen and Huge's "Finite difference based
+  calibration and simulation", and `greeksSwaptionsCheyetteTermRate`,
+  `greeksSwaptionsCheyetteOis`, `greeksBermudanSwaptionsTermRateCheyette`
+  and `greeksBermudanSwaptionsOisCheyette` give the greeks from that
+  scheme's own adjoint. The calibration runs the scheme forwards, so the
+  calibrated model prices its swaptions back to rounding on any grid.
+  With no skew a Bermudan's value is that of the LGM model calibrated to
+  the same swaptions, to 0.1%. The model has a skew and no curvature of
+  the smile, one factor, and no stochastic volatility.
+  `pvCapFloorCheyetteTermRate` prices a cap or floor on a term rate in
+  the model, each caplet an option on the two bonds of its period, and
+  `pvCmsSwapCheyette` and `pvCmsCapFloorCheyette` CMS coupons, caps and
+  floors: on a fixing date the model's states give the swap rate and the
+  bond to the payment date, so the convexity adjustment is the model's
+  own, with no annuity mapping. `greeksCapFloorsCheyetteTermRate`,
+  `greeksCmsSwapsCheyette` and `greeksCmsCapFloorsCheyette` give their
+  greeks. Each fixing date has a grid as wide as the states can be by
+  then, so that a coupon fixing soon is not on a few points of a grid
+  for the model's last date.
+  `CheyetteModel`, `CheyetteSwapRate` and `CheyetteCalibration` have no
+  constructors: a calibration makes them, and they are saved and read
+  back as they are.
+- **CMS in the LGM model.** `RatesOption.pvCmsSwapLgm` and
+  `pvCmsCapFloorLgm` price a CMS swap, cap or floor in an `LgmModel`,
+  and `greeksCmsSwapsLgm` and `greeksCmsCapFloorsLgm` give their greeks.
+  On a fixing date the model's state is normal and the swap rate and the
+  bond to the payment date are known in it, so a coupon is an integral
+  over the state, by Gauss-Legendre quadrature in pieces that end at a
+  floor's and a cap's strikes: the convexity adjustment is the model's
+  own, with no annuity mapping and no swaption model. It is what
+  `pvCmsSwapCheyette` gives on a model with no skew, without the grid. A
+  coupon may fix after the model's last date.
+- **The Cheyette model calibrated to caps.**
+  `RatesOption.calibrateCheyetteMeanReversionTermRate` calibrates to
+  swaptions as `calibrateCheyetteTermRate` does and fits the mean
+  reversion to caps and floors: the one at which they are together
+  worth, in the model calibrated to the swaptions, what they are on a
+  caplet model. The swaptions set how much each swap rate moves, and the
+  mean reversion how much of that is the short end's. Its result, a
+  `CheyetteMeanReversionCalibration`, has each cap's error, and a
+  Jacobian with the caplet model among its inputs where the mean
+  reversion was.
+  `RatesOption.calibrateCheyetteCapFloorTermRate` calibrates to the
+  caplets of a cap or floor in place of swaptions, a period for each
+  coupon on the coupon's own rate, with each skew from a second cap at
+  other strikes or given. Each caplet is fitted on the grid that
+  `pvCapFloorCheyetteTermRate` prices it on, so the calibrated model
+  prices its caplets back. With `atTheMoney` each
+  caplet is struck at its coupon's forward, whatever strike it has, a
+  skew's as far from it as it was given, and the Jacobian has those
+  strikes moving with the curves, as the swaptions' calibrations do.
+- **An appendix on where the implementations differ from their references.**
+  The manual's appendix A lists, by method, where an implementation
+  departs from the article it cites or adds a component of its own, with
+  the formulas and the reason: Hagan's and Antonov's SABR, the SABR
+  fits, caplets on compounded overnight rates, the LGM, Cheyette and
+  Markov-functional models, CMS replication, implied volatility, index CDS
+  options and FX smiles. The descriptions of the functions and types concerned
+  refer to its sections, and its last section lists the choices whose
+  reasons the source does not record.
+- **Caps on compounded overnight rates in the Cheyette model.**
+  `RatesOption.pvCapFloorCheyetteOis` prices a cap or floor on a
+  compounded overnight rate, and `greeksCapFloorsCheyetteOis` gives its
+  greeks. A coupon's rate is not known until its window ends, and is not
+  a function of the model's two states by then, so a caplet is valued on
+  the grid where its window starts, with the window in closed form: the
+  volatility through the window as it is at each point of the grid,
+  which is Black's formula on a bond, and a term for how the volatility
+  moves with the state through the window, to first order. With no skew
+  it is Hull-White's price. With a skew, against a simulation of the
+  model, a caplet on three months is within about 0.01 of a basis point
+  of rate at a volatility of 100 basis points and within 0.06 at 150,
+  and one on a year's compounding within 0.05 to 0.2, and 0.4 at a
+  volatility of 150 basis points with a lognormal skew.
+  `RatesOption.calibrateCheyetteCapFloorOis` calibrates to such a cap's
+  caplets, with the model's dates in the middles of the coupons'
+  windows and the periods fitted together, as the LGM model's are, and
+  `calibrateCheyetteMeanReversionOis` fits the mean reversion to such
+  caps on top of swaptions on overnight-indexed swaps. A window that
+  runs past the model's last date has the last period carried on to its
+  end.
+- **The LGM model calibrated to caps.**
+  `RatesOption.calibrateLgmCapFloorTermRate` and
+  `calibrateLgmCapFloorOis` calibrate to the caplets of a cap or floor
+  in place of swaptions, a variance for each coupon, and the calibrated
+  model prices the caplets back as a `CapletModelLgm`. For a term rate
+  the model's dates are the fixing dates. For a compounded overnight
+  rate they are the middles of the windows that the rates are observed
+  over, with the last one's end, and the variances are found together:
+  on the windows' ends each variance found would carry twice the last
+  one's error. `RatesOption.calibrateLgmMeanReversionTermRate` and
+  `calibrateLgmMeanReversionOis` calibrate to swaptions and fit the mean
+  reversion to caps and floors on top, as
+  `calibrateCheyetteMeanReversionTermRate` does: the one at which the
+  caps together are worth what they are on a caplet model. The result,
+  an `LgmMeanReversionCalibration`, has each cap's error, and a Jacobian
+  with the caplet model among its inputs where the mean reversion was.
+  All four take `atTheMoney`.
+- **`atTheMoney` on the LGM and Cheyette calibrations.**
+  `RatesOption.calibrateLgmTermRate`, `calibrateLgmOis`,
+  `calibrateCheyetteTermRate` and `calibrateCheyetteOis` strike each
+  swaption at its swap's forward rate on the curves with it, whatever
+  strike the swaption has, and the Cheyette ones each skew's swaption as
+  far from that forward as it was given from the volatility's. It is what
+  a trade with no strike of its own is calibrated to, a CMS swap or a
+  range accrual. The strikes move with the curves, and the Jacobian has
+  them moving: greeks projected through it are what bumping a curve and
+  calibrating again at the money gives. With swaptions struck at the
+  money by hand, the Jacobian holds their strikes, and a CMS swap's curve
+  risk was 0.3% off a bump that struck them again.
+- **`RatesOption.LgmModel.makeZeroVariance`** and
+  **`RatesOption.CheyetteModel.makeZeroVariance`** make the model with no
+  variance as of a valuation date, the Cheyette one up to a last date:
+  the curve moves along today's forwards and nothing is random, so an
+  option in it is worth what its best exercise gives on today's curves,
+  its intrinsic value, or nothing. They are the one way to make a model
+  without calibrating it.
+- **`RatesOption.CapletModelLgm`** is the LGM model as a caplet model, so
+  `pvCapFloorTermRate` and `pvCapFloorOis` price a cap or floor in the
+  one-factor Hull-White model: Black's formula on the rate shifted by one
+  over the year fraction, with the variance from the model's zeta and
+  mean reversion, and for a compounded overnight rate the variance that
+  it still gathers within its period.
+- **`Data.IndexCdoSpreadReferenceQuotes.trancheFactors`**, as
+  `Data.IndexCdoQuotes` has: each row's outstanding notional per unit of
+  quoted notional, its width times the index factor over its quoted width.
+- **`CreditOption.indexCdsVolatilityHedges`** gives the hedge trades of an
+  index option volatility surface: an option of one type, payer by
+  default, at each quote's expiry and strike, of notional 1 unless
+  notionals are given, on the index as it stands. On an interpolated
+  surface their greeks go to `Curves.hedgeNotionals` as they are; on a
+  SABR calibration, projected through its Jacobian to volatilityQuotes,
+  three hedges a date are used.
+- **Clean par spreads and risky annuities of a CDS or index CDS trade.**
+  `Curves.cdsAnalytics` and `Curves.indexCdsAnalytics` give a
+  `Curves.CreditAnalyticsResult`, priced as `pvCds` and `pvIndexCds` price it.
+  It holds the legs' values, the dirty and the clean risky annuity (RPV01),
+  the clean par spread, and the clean upfront at the trade's own coupon. Clean
+  means as the market quotes them: the coupon accrued to the valuation date
+  is paid back on the cash settlement date, three business days on, as the
+  CDS strips take quotes. So the par spread and upfront are the ones
+  `impliedCdsCurve` and `impliedIndexCdsQuotes` imply.
+- **Tranche breakevens.** `CreditCorrelation.indexCdoAnalytics` gives an index
+  tranche's legs, clean RPV01, breakeven running spread and breakeven clean
+  upfront, priced as `pvIndexCdo` prices it. It also gives the expected loss
+  and recovery to maturity and, on base correlations, the base correlations
+  at the attachment and the detachment.
+- **Nth-to-default breakevens.** `CreditCorrelation.nthToDefaultAnalytics`
+  gives an nth-to-default's legs, clean RPV01, breakeven running spread and
+  breakeven clean upfront, priced as `pvNthToDefault` prices it. It also gives
+  the probability of the rank-th default by maturity and that default's
+  expected loss.
+- **Bespoke tranches and CDSs leg by leg.** `CreditCorrelation.bespokeCdoAnalytics`
+  and `CreditCorrelation.bespokeCdsAnalytics` price a bespoke tranche or CDS as
+  `pvBespokeCdo` and `pvBespokeCds` do. Their `legs`, a `BespokeLegsResult`,
+  give a row per leg: its kind (`Data.BespokeLegType`), its value and, for a
+  coupon leg, its risky annuity. They also give the clean RPV01, the clean value
+  and the breakeven spread change, the spread which, added to every coupon of
+  every coupon leg, leaves no clean value. The tranche's result adds its
+  expected loss and recovery to its end date and its base correlations; the
+  CDS's adds its name's default probability.
+- **A range accrual leg coupon by coupon.** `RatesOption.pvRangeAccrualLeg`
+  prices a range accrual leg on its own, as `pvInterestRateLegsInstrument`
+  prices it, to the same PV. Its `RangeAccrualLegPvResult` gives, for each
+  coupon still to be paid, the rate paid on the days in range, the mean share
+  of days in range, and the Markov term a floating coupon not yet fixed adds,
+  E[(R + s) share] - (F + s) E[share]. It also gives the coupon rate (their
+  sum), the discount factor and the value.
+- **The volatility a swaption's or cap's price implies.**
+  `RatesOption.SwaptionPvResult.normalVolatility` and
+  `RatesOption.CapFloorPvResult.normalVolatilities` hold the normal
+  (Bachelier) volatility that each option's price implies at its strike,
+  over the variance time the models take. It is the model's volatility at the
+  strike, whatever the model, and NaN where none is left: on the expiry date,
+  or for a fixed caplet.
+- **`RatesOption.CmsModel.replicationLimit`.** How far either side of the
+  swap rate's forward the replication's integrals reach at most, which
+  was 100% of rate, hard-wired, and is that by default. Under a lognormal
+  or a normal smile it changes nothing. Under a SABR smile by Hagan's
+  expansion the wing's options are not negligible at the limit, and on
+  long coupons the limit sets the convexity adjustment: with a volatility
+  of volatility of 0.3, moving it to 50% or to 200% changes a ten-year
+  coupon's adjustment by -1.3% and +0.4%, and a twenty-year one's by -17%
+  and +14%. It is part of the model, to be chosen or calibrated as the
+  mean reversion is. The manual's appendix has the numbers.
+- **A Cheyette skew that is given is an input of the calibration's
+  Jacobian.** With no skew swaptions or caps, `calibrateCheyetteTermRate`,
+  `calibrateCheyetteOis`, `calibrateCheyetteCapFloorTermRate`,
+  `calibrateCheyetteCapFloorOis`, `calibrateCheyetteMeanReversionTermRate`
+  and `calibrateCheyetteMeanReversionOis` take one skew for every period.
+  The Jacobian now has the input `skew` for it, one number as
+  `meanReversion` is: each period's skew moves with it one for one, and
+  the volatilities to keep the target PVs met, so a book's risk to the
+  model's skews and volatilities projects to it. A fitted skew is no
+  input, as before.
+
+### Changed
+
+- **An index CDS option at a strike the exchange model does not reach is
+  priced, as Martin has it.** In `LognormalExchange`, a strike spread so
+  low that the strike leg has no value (below about 2.5 basis points on
+  an index with a coupon of 100, a price far above par) was an error. The
+  payer is then exercised whatever happens: it is worth the forward, and
+  the receiver nothing, at any volatility, which is where the model's own
+  values go as the strike comes down.
+
+- **`atTheMoney` strikes the caps too in the mean reversion's
+  calibrations.** `calibrateLgmMeanReversionTermRate`,
+  `calibrateLgmMeanReversionOis`, `calibrateCheyetteMeanReversionTermRate`
+  and `calibrateCheyetteMeanReversionOis` struck the swaptions at their
+  forwards with it and left the caps and floors at the strikes they were
+  given. Each coupon of the caps and floors is now struck at its rate's
+  forward as well, and the Jacobian has those strikes moving with the
+  curves, as it has the swaptions'. A cap given a strike of 0 with
+  `atTheMoney` was fitted as it was given, nearly all intrinsic value,
+  and gave a mean reversion several times too high.
+- **The Cheyette calibrations to caplets are about three times faster.**
+  39 caplets with their skews, on 301 by 21 points and 400 steps, take
+  4.5 seconds where they took 14. The values are the same.
+- **The error for a date after a Cheyette model's last date says what to
+  do.** It names the date and the model's last date, says that the model
+  is not extrapolated, and to calibrate it to dates that reach the
+  trade's last exercise or fixing.
+- **The LGM model's zeta carries on after its last date.** `LgmModel`
+  had zeta stay at its last value after its last date: no volatility
+  from there on. It now carries on at the rate it rose over the last
+  interval, the model's volatility there kept. Whatever looks past the
+  last date is worth what that gives: the last coupon of an overnight cap
+  on a model calibrated to swaptions, which ends about where that
+  coupon's window starts, has its window's variance, some 7% more value
+  at the money for a year's compounding starting in two years; and a
+  callable leg's or a range accrual's coupons that fix after the last
+  call date, and a CMS coupon that fixes after the last date, have the
+  variance of the time since. A swaption or a Bermudan priced on the
+  model it was calibrated for is as it was: none of its dates is after
+  the last. A model with no variance has none after its last date. It
+  is not a setting: the manual's section on a model's last date, in
+  appendix A, says what each model is taken to be after it and why. The
+  Cheyette model is not extrapolated, but for a compounded overnight
+  caplet's window.
+
+- **The Cheyette model is three to ten times faster**, with the same
+  values to rounding: a skewed Bermudan in 32 ms where it took 89, a 3
+  year cap in 11 ms where it took 143, a CMS swap's greeks in 51 ms
+  where they took 593, and a skew calibration in 0.4 s where it took
+  4.2. A calibration to 20 expiries with skews, at the money, takes
+  0.6 s where it took 3.1, and one with a skew given 0.26 s where it
+  took 0.97. Caps, CMS legs, `greeksSwaptionsCheyetteTermRate`,
+  `greeksSwaptionsCheyetteOis` and the calibrations use several
+  threads, as the credit correlation pricers do; the QELIB_THREADS
+  environment variable sets how many.
+- **Calibrated models have no constructors.** `RatesOption.LgmModel`,
+  `LgmCalibration`, `SwaptionSabrCalibration`, `CapletSabrCalibration`,
+  `CreditOption.IndexCdsSabrCalibration` and
+  `FxOption.FxVolatilityCalibration` are made by their
+  calibration functions alone, as `CheyetteModel` and
+  `CheyetteCalibration` are. Each is still saved and read back as it is
+  (to_string and from_string, or a file), with nothing calibrated again.
+  A call of `RatesOption.LgmModel(...)` with dates and zetas no longer
+  works: calibrate one, or read one that was saved.
+- **`CreditCorrelation.indexCdoHedges` takes quoted notionals**, as
+  `Data.IndexCdo.makeStandard` does, so tranche hedges are on the same
+  basis as `Curves.indexCdsHedges`, whose notionals are the index's
+  original notional. It took current notionals, the quoted notional times
+  the row's tranche factor. Nothing changes at version 1, where the tranche
+  factor is 1. After a credit event, `Curves.hedgeNotionals` on its trades
+  now gives quoted notionals: divide an old current notional by the
+  tranche factor.
+
+- **Accrual rebate at a credit event.** When a coupon date falls between
+  the event determination date and the auction settlement date, the
+  `applyCreditEvent` functions of `Data.Cds`, `Data.IndexCds`,
+  `Data.IndexCdo`, `Data.BespokeCdo`, `Data.BespokeCds` and
+  `Data.NthToDefault` now pay the full coupon on the notional taken out on
+  that coupon date, and return the excess over the accrued coupon at the
+  auction settlement, as cleared trades settle. They settled the accrued
+  coupon at the auction settlement, and the coupon date paid nothing on
+  that notional. The totals are unchanged; the full coupons are new
+  cashflows after the others. Without such a coupon date nothing changes.
+  The rebate goes to the position the event settles: a trade made after
+  that coupon date, first accruing from it, gets the rebate too, though it
+  did not pay the coupon - its fixed coupon from the day after the event
+  determination date to the coupon date. So a version's quotes observed
+  then convert as the market's identity has it: the old upfront is the
+  new one, plus the defaulted names' claim and their accrual rebate (and
+  their accrued since the coupon, which the old version's trade receives).
+- **A credit event's backstop moves with the event.** A standard contract
+  - `Data.Cds`, `Data.NthToDefault`, `Data.IndexCds`, `Data.IndexCdo`, and
+  through its index `Data.IndexCdsOption` and
+  `CreditOption.applyCreditEventToIndexCdsOptionQuotes` - now takes an
+  event whose credit event date is on or after the earlier of its
+  protection start and ISDA's backstop, 60 days before the event
+  determination date. It took only events from its protection start, 60
+  days before its trade date, so an option on the version traded more than
+  60 days after the event, which still delivers the defaulted name's
+  settlement, got no loss. A CDS or nth-to-default must also have been
+  traded on or before the auction date - read from its protection start,
+  which the generators set 60 days before the trade date, so its
+  protection must start at least 60 days before the auction date - so a trade on a name trading again after its auction
+  under the same four key starts afresh. Bespoke tranches and CDSs keep
+  their own protection periods.
+  `Curves.applyCreditEventToIndexCdsQuotes` and
+  `Curves.applyCreditEventToIndexCdoQuotes` discount the cash on its new
+  dates.
+
+### Fixed
+
+- **A Cheyette model with no skew has sensitivities to its skews.** With
+  every skew exactly 0 the grid has one point in the skew's state, and
+  the greeks to the model had 0 for each skew, where a skew of 0.000001
+  gave the right numbers. The greeks now have each skew's sensitivity
+  at no skew too, also for a period with no skew among others that have
+  one. Prices are unchanged. The calibrations'
+  Jacobians at a skew given as 0 were built on those greeks.
+- **CMS descriptions said the annuity mapping's slope is held in the
+  sensitivities.** It has moved with the discount curve since 0.1.0. The
+  descriptions of `RatesOption.CmsModel`,
+  `greeksInterestRateLegsInstruments`, `greeksBespokeCdos` and
+  `greeksBespokeCdss` now say so. The `LognormalExchange` description
+  also had the strike that the model does not reach as a very low price
+  strike: it is a very low spread strike, a price far above par.
+- **A loss reaching a tranche's detachment exactly wipes it out.**
+  `Data.IndexCdo.applyCreditEvent` and `Data.BespokeCdo.applyCreditEvent`
+  left a floating-point leftover of a tranche whose loss reached its
+  detachment exactly - a 10% name at 30% recovery against a 3-7% tranche
+  left 0-1.4e-17 - which the pricers then refused. Less than 1e-12 of the
+  pool left now counts as nothing: the tranche ends, its protection pays
+  its whole notional and the coupon settles on all of it.
+
 ## 0.4.0 - 2026-11-26
 
 ### Summary
