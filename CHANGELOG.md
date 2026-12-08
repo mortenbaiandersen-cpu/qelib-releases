@@ -3,6 +3,20 @@
 Each qeLib release, newest first. While the major version is 0, a minor
 release may change interfaces; a patch release only fixes.
 
+## 0.5.2 - 2026-12-08
+
+The Windows wheel now works on a PC without the Microsoft Visual C++
+Redistributable. qeLib's libraries need Microsoft's C++ runtime library,
+`msvcp140.dll`. Windows doesn't include it and Python doesn't install it, so
+on a PC without the Redistributable `import qeLib` failed with "DLL load
+failed". The wheel now includes its own copy of `msvcp140.dll`, and qeLib
+loads that copy rather than one in Windows' system folder. The wheel's
+licenses (`qeLib/licenses/NOTICES.txt`) list it.
+
+The Linux and macOS wheels are unchanged: they need only libraries their
+systems always have. Nothing else changed: the functions, their results,
+the Excel add-in and the User Guide are as in 0.5.1.
+
 ## 0.5.1 - 2026-12-08
 
 The 0.5.0 library in new Python wheels. Each wheel now works with Python

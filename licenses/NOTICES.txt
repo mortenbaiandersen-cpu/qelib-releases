@@ -112,6 +112,17 @@ Excel zip only: the log tool, spi_log_to_excel.exe
               bootloader in programs distributed under other licenses -
               PyInstaller-COPYING.txt
 
+Windows wheel only: Microsoft Visual C++ runtime, msvcp140.dll
+    Copyright (c) Microsoft Corporation. All rights reserved.
+    License:  Distributable Code of Microsoft Visual Studio 2022, under its
+              license terms (https://visualstudio.microsoft.com/license-terms/
+              and https://aka.ms/vs/17/redist.txt). Microsoft allows these
+              files to be copied beside a program that uses them.
+    In:       the folders qeLib and qeLib\log_tools, beside the libraries
+              that need it, so that qeLib loads where the Visual C++
+              Redistributable isn't installed. Unmodified, from Visual
+              Studio's redistributable folder (Microsoft.VC143.CRT).
+
 Linux wheel only: system libraries
     The Linux wheel (manylinux_2_28) bundles, in qelib.libs, the shared
     library of the build image (AlmaLinux 8) that SPI's runtime needs and
