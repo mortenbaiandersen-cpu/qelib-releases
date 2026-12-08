@@ -3,6 +3,22 @@
 Each qeLib release, newest first. While the major version is 0, a minor
 release may change interfaces; a patch release only fixes.
 
+## 0.5.1 - 2026-12-08
+
+The 0.5.0 library in new Python wheels. Each wheel now works with Python
+3.13 and every later version. In 0.5.0, the Windows wheel worked only with
+Python 3.13, and the Linux and macOS wheels only with Python 3.14.
+
+There is one wheel for each platform: 64-bit Windows, x86-64 Linux, and
+macOS 11 and later on Apple Silicon and Intel. Each wheel is built against
+Python's stable ABI, so its tag is `cp312-abi3` rather than one Python
+version. A new version of Python therefore needs no new qeLib release.
+`pip install qelib` picks the right wheel as before. Each wheel was tested
+with Python 3.13 and 3.14.
+
+Nothing else changed: the functions, their results, the Excel add-in and the
+User Guide are as in 0.5.0.
+
 ## 0.5.0 - 2026-12-07
 
 ### Summary
