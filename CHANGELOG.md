@@ -3,6 +3,17 @@
 Each qeLib release, newest first. While the major version is 0, a minor
 release may change interfaces; a patch release only fixes.
 
+## 0.5.3 - 2026-12-09
+
+The Windows wheel now includes the Excel add-in, `qeLib.xlam` and each
+service's `.xll`, in the package folder, where they use the wheel's own
+libraries. `qeLib.log_tools()` reports that folder as `addins`, so a
+pip-installed qeLib can open a logged workbook in Excel with qeLib loaded,
+as a build tree could. The wheel is about 1.4 MB larger. The Linux and
+macOS wheels are unchanged, and the Excel zip is still published as before.
+Nothing else changed: the functions, their results and the User Guide are as
+in 0.5.2.
+
 ## 0.5.2 - 2026-12-08
 
 The Windows wheel now works on a PC without the Microsoft Visual C++
